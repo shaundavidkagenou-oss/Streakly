@@ -73,18 +73,22 @@ npm run assets       # regenerate brand PNGs (icon, logos, touch icon)
 ## APK
 Run on Windows:
 ```
-build-apk.bat
+build-apk.bat            (debug APK, installable on any phone)
+build-apk.bat release    (release APK, needs signing)
 ```
-(on macOS/Linux: `bash build-apk.sh`)
+(macOS/Linux: `./build-apk.sh` / `./build-apk.sh release`)
 
-Requires Node.js + Android Studio. The script:
+Requirements: Node.js, plus **JDK 17** and the **Android SDK** (both come with Android Studio). The script:
 1. installs dependencies,
 2. runs `npm run build:apk` (static export to `out/`, no API routes — the DB mirror is optional),
 3. runs `npx cap add android` on first run,
 4. copies `out/` into the Android project,
-5. runs `node scripts/android-branding.mjs` to write the launcher icons, adaptive icon (with 18% safe padding), splash and dark native theme.
+5. runs `node scripts/android-branding.mjs` for the launcher icons, adaptive icon (18% safe padding), splash and dark native theme,
+6. runs `node scripts/build-android.mjs --mode debug|release`, which calls Gradle and copies the finished APK to `dist/STREAKLY-<mode>.apk`.
 
-Then `Generate Signed Bundle/APK` in Android Studio → `android/app/build/outputs/apk/`.
+If Gradle is skipped (no JDK / SDK found), the script prints exactly what to install and then falls back to `npx cap open android`, where you can build the APK from Android Studio.
+
+You can also run the Gradle step on its own: `npm run build:android`.
 
 The native splash + launcher are generated from the same artwork as the web icon, so there is no white flash and no cropped/letterboxed logo.
 
