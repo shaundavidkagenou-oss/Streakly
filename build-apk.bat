@@ -2,7 +2,6 @@
 REM STREAKLY - One-Click APK Build for Windows
 REM Shaun David Studios
 setlocal
-set STREAKLY_STATIC_EXPORT=1
 
 echo ===================================================
 echo   STREAKLY - Build APK

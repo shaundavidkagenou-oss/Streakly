@@ -2,7 +2,6 @@
 # STREAKLY - One-Click APK Build for macOS / Linux
 # Shaun David Studios
 set -euo pipefail
-export STREAKLY_STATIC_EXPORT=1
 
 echo "==================================================="
 echo "  STREAKLY - Build APK"
