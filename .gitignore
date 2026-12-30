@@ -9,6 +9,8 @@ dist/
 build/
 out/
 target/
+android/
+ios/
 *.tsbuildinfo
 .next/
 .nuxt/

@@ -1,0 +1,12 @@
+{
+  "appId": "com.shaundavidstudios.streakly",
+  "appName": "STREAKLY",
+  "webDir": "out",
+  "android": {
+    "allowMixedContent": false,
+    "adjustMarginsForEdgeToEdge": "force"
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
