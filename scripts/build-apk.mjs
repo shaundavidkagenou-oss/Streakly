@@ -18,9 +18,10 @@ if (result.status !== 0) {
 
 // The exported bundle runs inside Capacitor's WebView where absolute ("/…")
 // URLs are unreliable; use the relative-path manifest/copy instead.
-const { copyFileSync, existsSync } = await import("node:fs");
+const { copyFileSync, existsSync, rmSync } = await import("node:fs");
 if (existsSync("manifest.json") && existsSync("out")) {
   copyFileSync("manifest.json", "out/manifest.webmanifest");
+  rmSync("out/manifest.json", { force: true });
 }
 
 console.log("\nStatic export ready in ./out — run `npx cap copy android` next.");
