@@ -35,19 +35,84 @@ if (!existsSync(path.join(androidDir, "gradlew")) && !existsSync(path.join(andro
 }
 
 /* ---------------- 2. Java ---------------- */
-function findJava() {
-  const candidates = [];
-  if (process.env.JAVA_HOME) {
-    candidates.push(path.join(process.env.JAVA_HOME, "bin", process.platform === "win32" ? "java.exe" : "java"));
+// Android Studio bundles a JDK (JetBrains Runtime) and the Android SDK, but it
+// does not usually add `java` to PATH or set JAVA_HOME — so look for Studio's
+// bundled JDK directly instead of telling the user to install another JDK.
+function studioDirs() {
+  const dirs = [];
+  const { LOCALAPPDATA, ProgramFiles, ProgramFilesX86, HOME } = process.env;
+  if (process.platform === "win32") {
+    if (LOCALAPPDATA) dirs.push(path.join(LOCALAPPDATA, "Programs", "Android Studio"));
+    if (ProgramFiles) {
+      dirs.push(path.join(ProgramFiles, "Android", "Android Studio"));
+      dirs.push(path.join(ProgramFiles, "Android Studio"));
+    }
+    if (ProgramFilesX86) dirs.push(path.join(ProgramFilesX86, "Android", "Android Studio"));
+  } else if (process.platform === "darwin") {
+    dirs.push("/Applications/Android Studio.app/Contents");
+    if (HOME) dirs.push(path.join(HOME, "Applications", "Android Studio.app", "Contents"));
+  } else {
+    if (HOME) dirs.push(path.join(HOME, "android-studio"));
+    dirs.push("/opt/android-studio");
+    dirs.push("/usr/local/android-studio");
+    dirs.push("/snap/android-studio/current/android-studio");
   }
+  return dirs.filter(Boolean).map((dir) => path.normalize(dir));
+}
+
+function jdkHomeFrom(bin) {
+  // <jdk>/bin/java -> <jdk>
+  return path.dirname(path.dirname(bin));
+}
+
+function probeJava(bin) {
+  const probe = spawnSync(bin, ["-version"], { encoding: "utf8" });
+  if (probe.error || probe.status !== 0) return null;
+  const text = `${probe.stderr ?? ""}${probe.stdout ?? ""}`;
+  const match = text.match(/version "(\d+)(?:\.(\d+))?/);
+  return {
+    bin,
+    home: jdkHomeFrom(bin),
+    major: match ? Number(match[1]) : NaN,
+    raw: text.split("\n")[0].trim(),
+  };
+}
+
+function findJava() {
+  const exe = process.platform === "win32" ? "java.exe" : "java";
+  const candidates = [];
+
+  if (process.env.JAVA_HOME) candidates.push(path.join(process.env.JAVA_HOME, "bin", exe));
   candidates.push("java");
+
+  for (const studio of studioDirs()) {
+    candidates.push(path.join(studio, "jbr", "bin", exe)); // Android Studio bundled JDK
+  }
+
+  if (process.platform === "win32") {
+    const { ProgramFiles, ProgramFilesX86 } = process.env;
+    for (const root of [ProgramFiles, ProgramFilesX86].filter(Boolean)) {
+      candidates.push(path.join(root, "Java", "jdk-17", "bin", exe));
+      candidates.push(path.join(root, "Eclipse Adoptium", "jdk-17", "bin", exe));
+    }
+  } else if (process.platform === "darwin") {
+    candidates.push("/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home/bin/java");
+    candidates.push("/usr/bin/java");
+  } else {
+    candidates.push("/usr/lib/jvm/java-17-openjdk/bin/java");
+    candidates.push("/usr/lib/jvm/java-17-openjdk-amd64/bin/java");
+    candidates.push("/usr/bin/java");
+  }
+
   for (const candidate of candidates) {
-    const probe = spawnSync(candidate, ["-version"], { encoding: "utf8" });
-    if (probe.error || probe.status !== 0) continue;
-    const text = `${probe.stderr ?? ""}${probe.stdout ?? ""}`;
-    const match = text.match(/version "(\d+)(?:\.(\d+))?/);
-    const major = match ? Number(match[1]) : NaN;
-    return { bin: candidate, major, raw: text.split("\n")[0].trim() };
+    const result = probeJava(candidate);
+    if (!result) continue;
+    // Prefer the first usable JDK 17+; otherwise keep the first one we saw.
+    if (result.major >= 17) return result;
+  }
+  for (const candidate of candidates) {
+    const result = probeJava(candidate);
+    if (result) return result;
   }
   return null;
 }
@@ -55,19 +120,20 @@ function findJava() {
 const java = findJava();
 if (!java) {
   skip("Java (JDK) was not found", [
-    "Install JDK 17 (recommended for Android Gradle Plugin 8.7): https://adoptium.net/temurin/releases/?version=17",
-    "Make sure `java -version` works in a new terminal, or set JAVA_HOME to the JDK folder.",
+    "Install Android Studio (it bundles a JDK): https://developer.android.com/studio",
+    "Or install JDK 17: https://adoptium.net/temurin/releases/?version=17",
+    "If Android Studio is installed in a custom folder, set JAVA_HOME to that folder's `jbr` subfolder.",
     "Then re-run build-apk.bat.",
   ]);
 }
 if (java.major < 17) {
   skip(`Java ${java.major} is too old (Android Gradle Plugin 8.7 needs JDK 17 or newer)`, [
     `Found: ${java.raw}`,
-    "Install JDK 17: https://adoptium.net/temurin/releases/?version=17",
-    "Point JAVA_HOME at the new JDK, then re-run build-apk.bat.",
+    "Install Android Studio (bundles JDK 21) or JDK 17: https://adoptium.net/temurin/releases/?version=17",
+    "Point JAVA_HOME at the newer JDK, then re-run build-apk.bat.",
   ]);
 }
-console.log(`[OK] Java ${java.major} detected`);
+console.log(`[OK] Java ${java.major} detected (${java.bin})`);
 
 /* ---------------- 3. Android SDK ---------------- */
 function findAndroidSdk() {
@@ -78,6 +144,7 @@ function findAndroidSdk() {
     candidates.push(path.join(process.env.HOME ?? "", "Library", "Android", "sdk"));
   } else {
     candidates.push(path.join(process.env.HOME ?? "", "Android", "Sdk"));
+    candidates.push(path.join(process.env.HOME ?? "", "Android", "sdk"));
   }
   for (const candidate of candidates) {
     const platforms = path.join(candidate, "platforms");
@@ -89,16 +156,35 @@ function findAndroidSdk() {
   return null;
 }
 
-const sdk = findAndroidSdk();
+let sdk = findAndroidSdk();
 if (!sdk) {
   skip("Android SDK was not found", [
-    "Install Android Studio (bundles the SDK): https://developer.android.com/studio",
-    "Open it once, then install SDK Platform 35 + Build-Tools (Settings → Languages & Frameworks → Android SDK).",
-    "Or install only the command-line tools and set ANDROID_HOME to the SDK folder.",
-    "Then re-run build-apk.bat, or open the project with `npx cap open android` and build from Android Studio.",
+    "Install Android Studio (it bundles the SDK): https://developer.android.com/studio",
+    "Open Android Studio once and let the setup wizard finish (it installs the SDK to %LOCALAPPDATA%\\Android\\Sdk on Windows).",
+    "In Android Studio: Settings → Languages & Frameworks → Android SDK → install \"Android 15.0 (API 35)\" + Build-Tools.",
+    "If your SDK lives elsewhere, set ANDROID_HOME to that folder, then re-run build-apk.bat.",
   ]);
 }
 console.log(`[OK] Android SDK detected at ${sdk}`);
+
+// Concrete check: Gradle needs the exact platform + build-tools versions that
+// android/variables.gradle asks for.
+try {
+  const variables = readFileSync(path.join(androidDir, "variables.gradle"), "utf8");
+  const compileSdk = variables.match(/compileSdkVersion\s*=\s*(\d+)/)?.[1];
+  if (compileSdk) {
+    const platformDir = path.join(sdk, "platforms", `android-${compileSdk}`);
+    if (!existsSync(platformDir)) {
+      skip(`Android SDK Platform ${compileSdk} is not installed`, [
+        `Easiest: open Android Studio → Settings → Languages & Frameworks → Android SDK → check "Android ${Number(compileSdk) - 1}.0 (API ${compileSdk})" → Apply.`,
+        `Or, with the SDK command-line tools: sdkmanager "platforms;android-${compileSdk}" "build-tools;${compileSdk}.0.0"`,
+        "Then re-run build-apk.bat.",
+      ]);
+    }
+  }
+} catch {
+  /* variables.gradle is optional — Gradle will report a missing platform itself */
+}
 
 /* ---------------- 4. Gradle build ---------------- */
 const gradleArgs = [mode === "release" ? "assembleRelease" : "assembleDebug"];
@@ -113,7 +199,7 @@ const result = spawnSync(gradleCmd, gradleArgs, {
     ...process.env,
     ANDROID_HOME: sdk,
     ANDROID_SDK_ROOT: sdk,
-    ...(process.env.JAVA_HOME ? { JAVA_HOME: process.env.JAVA_HOME } : {}),
+    JAVA_HOME: process.env.JAVA_HOME || java.home,
   },
 });
 
