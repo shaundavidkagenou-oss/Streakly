@@ -9,6 +9,7 @@
 import sharp from "sharp";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const BRAND_BG = "#0a1418";
 
@@ -106,7 +107,10 @@ async function main() {
   console.log("Generated brand assets in", OUT);
 }
 
-const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
+// fileURLToPath keeps this correct on Windows (URL pathnames start with "/C:/…").
+const isDirectRun =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isDirectRun) {
   main().catch((err) => {
     console.error(err);
